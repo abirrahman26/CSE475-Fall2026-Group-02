@@ -1,0 +1,571 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[a4paper,top=1.1in,bottom=1.1in,left=1.1in,right=1.1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage[labelfont=bf,labelsep=colon,font=small]{caption}
+\usepackage{subcaption}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue]{hyperref}
+\usepackage{url}
+\usepackage{microtype}
+\setlength{\emergencystretch}{3em}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\setlist[itemize]{leftmargin=2.2em,itemsep=4pt}
+\captionsetup[table]{skip=6pt}
+
+\begin{document}
+
+%=====================================================================
+% Title page / header
+%=====================================================================
+\begin{center}
+{\LARGE\bfseries Fine-Tuning Multilingual BERT and BanglaBERT\\[4pt]
+for Bengali--English Code-Mixed Sentiment\\[4pt] Analysis on the BnSentMix Dataset\par}
+\vspace{18pt}
+{\large Tasnia Tarannum Roza$^{1}$, \ Rafi Ahamed$^{1}$, \ Md. Abir Rahman$^{1}$, \ Abu Raihan$^{1}$\par}
+\vspace{8pt}
+$^{1}$Department of Computer Science and Engineering, East West University, Dhaka, Bangladesh.\par
+\vspace{6pt}
+CSE475 Machine Learning, Fall 2026 \quad$\cdot$\quad Course Section 3 \quad$\cdot$\quad Group 02\par
+\vspace{10pt}
+\begin{tabular}{ll}
+\toprule
+\textbf{Student ID} & \textbf{Name}\\
+\midrule
+2023-3-60-205 & Tasnia Tarannum Roza\\
+2023-3-60-209 & Rafi Ahamed\\
+2023-3-60-223 & Md. Abir Rahman\\
+2023-3-60-210 & Abu Raihan\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\vspace{6pt}
+\begin{center}\textbf{Abstract}\end{center}
+\vspace{-6pt}
+\begin{quote}
+\small
+Social media comments written by Bangladeshi users frequently mix Bengali and English and are typed in Roman script, which makes them difficult to analyse with language models trained on clean, single-language text. This report addresses four-class sentiment classification (Positive, Negative, Neutral, and Mixed) on BnSentMix, a code-mixed corpus collected from Facebook, YouTube, and e-commerce sites. We fine-tune two transformer encoders under an identical training pipeline: the mandatory Multilingual BERT (mBERT, \texttt{bert-base-multilingual-cased}) and BanglaBERT (\texttt{csebuetnlp/banglabert}). After removing 225 duplicate and conflicting-label rows, the remaining 19,790 comments are divided into stratified training, validation, and test sets (70/15/15) with a fixed random seed. On the held-out test set, BanglaBERT achieves 76.39\% accuracy and 73.02\% macro F1, while mBERT achieves 72.55\% accuracy and 70.24\% macro F1, so both models satisfy the 70\% requirement. BanglaBERT outperforms mBERT on the Positive, Negative, and Neutral classes, has fewer parameters, and trains slightly faster. However, the minority Mixed class remains the main weakness of both models, with an F1 score below 0.60. The error analysis shows that most mistakes arise from Neutral comments predicted as Negative or Positive, from contrast words such as \textit{tobe}, \textit{kintu}, and \textit{but} that do not always indicate mixed sentiment, and from long multi-sentence comments. The complete code is available as a public Kaggle notebook~\cite{kagglenb}.
+\end{quote}
+
+\textbf{Keywords:} Code-mixed text, sentiment analysis, Banglish, transformer, mBERT, BanglaBERT, fine-tuning, low-resource languages
+
+%=====================================================================
+\section{Introduction}
+%=====================================================================
+Bengali is one of the most widely spoken languages in the world, yet a large share of the Bengali text produced online does not follow standard Bengali script. On Facebook, YouTube, and online shopping platforms, users routinely write Bengali words in Latin letters (commonly called \emph{Banglish}), switch to English in the middle of a sentence, and use informal and inconsistent spellings. For example, the Bengali word for ``good'' appears as \textit{valo}, \textit{bhalo}, \textit{vlo}, and \textit{balo}. A comment such as ``\textit{App valo kintu charge beshi}'' (the app is good, but the charge is high) carries a clear opinion, yet it falls between the Bengali and English resources on which most natural language processing (NLP) tools are built.
+
+Figure~\ref{fig:wordcloud} gives a visual overview of this vocabulary. Romanised Bengali words such as \textit{valo}, \textit{bhalo}, \textit{khub}, \textit{nai}, and \textit{kora} appear side by side with English words such as \textit{video}, \textit{review}, \textit{app}, \textit{phone}, and \textit{best}, and several spellings of the same word (for example, \textit{valo} and \textit{bhalo}) are frequent at the same time.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{wordcloud.png}
+\caption{Word cloud of the most frequent words in the cleaned BnSentMix dataset, after removing English and common Banglish stopwords. Larger words occur more frequently. Romanised Bengali and English words are mixed throughout the corpus.}
+\label{fig:wordcloud}
+\end{figure}
+
+Automatic sentiment analysis of such comments has clear practical value. Businesses can monitor product feedback, content creators can understand their audience, and researchers can study public opinion. Therefore, a model that cannot handle code-mixed text effectively ignores a large share of Bangladeshi users.
+
+Pre-trained transformer encoders have become the standard approach for this type of text classification. A model first learns general language patterns from a large unlabeled corpus and is then fine-tuned on a smaller labeled dataset. Multilingual encoders such as mBERT have been shown to transfer knowledge across languages even without explicit cross-lingual supervision, while language-specific encoders such as BanglaBERT are built to model Bengali more closely. However, for code-mixed and romanised text, it is not obvious which of these two pre-training strategies provides the better starting point. In this work, we answer this question for the assigned BnSentMix dataset~\cite{alam2025bnsentmix}. The complete code is available as a public Kaggle notebook~\cite{kagglenb}, and all files are shared in our GitHub repository~\cite{github}.
+
+The contribution of our project is as follows.
+\begin{itemize}
+    \item \textbf{Clean Experimental Setup:} Removes exact duplicates and sentences with conflicting labels, and uses a fixed, stratified 70/15/15 split, so that no test sentence is seen during training.
+    \item \textbf{Fair Model Comparison:} Fine-tunes mBERT and BanglaBERT with the same pipeline, hyper-parameters, loss function, and model-selection rule, so that differences in performance can be attributed to the models themselves.
+    \item \textbf{Complete Test-Set Evaluation:} Reports accuracy, per-class and macro/weighted precision, recall, and F1 score, confusion matrices, loss curves, and training time for both models.
+    \item \textbf{Error Analysis:} Examines where and why the models fail, by class, by comment length, and through concrete misclassified comments, and identifies the main sources of error.
+\end{itemize}
+
+The rest of this report is organized as follows. Section~\ref{sec:dataset} describes the dataset and the exploratory analysis. Section~\ref{sec:prep} explains the preprocessing steps. Section~\ref{sec:method} presents the two models and the training setup. Section~\ref{sec:results} reports the test-set results. Section~\ref{sec:analysis} compares the models and analyses their errors, Section~\ref{sec:conclusion} concludes the report with its limitations. Finally, Section~\ref{sec:refs} lists the references and links, and Section~\ref{sec:contrib} states the contribution of each member.
+
+%=====================================================================
+\section{Dataset Description}
+\label{sec:dataset}
+%=====================================================================
+In this section, we describe the source of the BnSentMix dataset, its structure, and the main findings of our exploratory data analysis.
+
+\subsection{Source}
+BnSentMix~\cite{alam2025bnsentmix} is a publicly released Bengali--English code-mixed sentiment corpus, officially available on Hugging Face~\cite{hfdata} under an MIT license. According to the dataset card, the comments were collected from Facebook, YouTube, and e-commerce sites, filtered for code-mixing automatically with an mBERT-based classifier, and annotated by 64 annotators, with two annotations per sample and a third annotation in case of a tie. For this project, the CSV file was uploaded to Kaggle~\cite{kaggledata} and loaded directly in the notebook. Table~\ref{tab:glance} summarizes the key characteristics of the dataset.
+
+\begin{table}[h]
+\centering
+\caption{BnSentMix at a glance.}
+\label{tab:glance}
+\begin{tabular}{p{0.28\textwidth}p{0.62\textwidth}}
+\toprule
+\textbf{Property} & \textbf{Value}\\
+\midrule
+Task & Four-class sentiment analysis\\
+Language & Code-mixed Bengali--English, mostly Banglish in Roman script\\
+Original sources & Facebook, YouTube, and e-commerce sites\\
+Raw records & 20,015 rows; 2 columns (\texttt{Sentence}, \texttt{Label})\\
+Records after cleaning & 19,790 unique comments\\
+Classes & Positive, Negative, Neutral, Mixed\\
+Annotation & 64 annotators; 2 per sample, 3 in case of a tie\\
+File format & Comma-separated values (CSV)\\
+License & MIT\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The dataset card lists the labels as 1--4, whereas the CSV file stores them as 0--3 in the same order. Inspection of the text confirms the mapping $0=$ Positive, $1=$ Negative, $2=$ Neutral, and $3=$ Mixed. Table~\ref{tab:examples} shows one example from each class.
+
+\begin{table}[h]
+\centering
+\caption{Example comments from each sentiment class.}
+\label{tab:examples}
+\begin{tabular}{p{0.68\textwidth}l}
+\toprule
+\textbf{Comment} & \textbf{Label}\\
+\midrule
+\textit{Valo Hmmm Nice Supar Osam} & Positive\\
+\textit{Flop master suvo vai je} & Negative\\
+\textit{Pocket punisher er benchmark ba details vedio ki pabo na amra !} & Neutral\\
+\textit{App valo kintu chraj beshi} & Mixed\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Exploratory Data Analysis}
+The raw file contains no missing values. However, it contains 190 exact duplicate rows and 16 sentences that appear more than once with \emph{different} labels (32 rows in total). After cleaning (Section~\ref{sec:prep}), 19,790 comments remain. Table~\ref{tab:stats} summarizes their length, and Figure~\ref{fig:eda} shows the class distribution and the length histograms.
+
+\begin{table}[h]
+\centering
+\caption{Length statistics of the cleaned dataset (19,790 comments).}
+\label{tab:stats}
+\begin{tabular}{lrr}
+\toprule
+\textbf{Statistic} & \textbf{Characters} & \textbf{Words}\\
+\midrule
+Mean & 62.25 & 11.53\\
+Standard deviation & 59.06 & 10.68\\
+Median & 46 & 9\\
+Minimum & 5 & 1\\
+Maximum & 1,951 & 368\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\begin{subfigure}[b]{0.32\textwidth}
+\centering
+\includegraphics[width=\textwidth]{eda_class_distribution.png}
+\caption{Class distribution}
+\label{fig:eda_class}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.32\textwidth}
+\centering
+\includegraphics[width=\textwidth]{eda_charecters_per_text.png}
+\caption{Characters per comment}
+\label{fig:eda_chars}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.32\textwidth}
+\centering
+\includegraphics[width=\textwidth]{eda_words_per_text.png}
+\caption{Words per comment}
+\label{fig:eda_words}
+\end{subfigure}
+\caption{Exploratory data analysis of the cleaned BnSentMix dataset. For display only, the length histograms are clipped at 300 characters and 60 words; no comments are removed.}
+\label{fig:eda}
+\end{figure}
+
+The exploratory analysis leads to three observations that shaped the rest of the project.
+\begin{itemize}
+    \item \textbf{Class Imbalance:} Neutral (6,606; 33.38\%), Negative (6,088; 30.76\%), and Positive (5,343; 27.00\%) are reasonably balanced, but Mixed contains only 1,753 comments (8.86\%), which is about one quarter of the largest class (Figure~\ref{fig:eda_class}). Accuracy alone would therefore hide poor performance on the Mixed class, so we report the macro F1 score and use class weights during training.
+    \item \textbf{Short, Long-Tailed Texts:} Most comments are short, with a median of 46 characters and 9 words, but the distribution has a long tail that reaches 368 words (Figures~\ref{fig:eda_chars} and~\ref{fig:eda_words}). A maximum sequence length of 128 sub-word tokens therefore covers almost every comment without truncation, at a much lower cost than the full 512 tokens.
+    \item \textbf{Longer Mixed Comments:} The average Mixed comment contains 87.76 characters and 15.78 words, compared with 54.56--66.32 characters and 10.34--12.35 words for the other classes. This is expected, because mixed sentiment usually requires two clauses, one positive and one negative.
+\end{itemize}
+
+%=====================================================================
+\section{Preprocessing}
+\label{sec:prep}
+%=====================================================================
+In this section, we explain how the raw file was converted into training, validation, and test sets. Figure~\ref{fig:workflow} summarizes the complete workflow of the project.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+  node distance=0.45cm,
+  box/.style={draw, rounded corners=3pt, align=center, font=\small, minimum height=1.05cm, text width=2.15cm, fill=gray!8},
+  arr/.style={-{Stealth[length=2.2mm]}, thick}]
+\node[box] (a) {Raw CSV\\20,015 rows};
+\node[box, right=of a] (b) {Cleaning\\(duplicates, conflicts)};
+\node[box, right=of b] (c) {Stratified split\\70/15/15};
+\node[box, right=of c] (d) {Tokenization\\(max 128)};
+\node[box, below=0.9cm of d] (e) {Fine-tune mBERT\\and BanglaBERT};
+\node[box, left=of e] (f) {Select best epoch\\(val.\ macro F1)};
+\node[box, left=of f] (g) {Test-set\\evaluation};
+\node[box, left=of g] (h) {Comparison and\\error analysis};
+\draw[arr] (a) -- (b); \draw[arr] (b) -- (c); \draw[arr] (c) -- (d);
+\draw[arr] (d) -- (e); \draw[arr] (e) -- (f); \draw[arr] (f) -- (g); \draw[arr] (g) -- (h);
+\end{tikzpicture}
+\caption{Workflow of the project, from the raw dataset to the comparison and error analysis.}
+\label{fig:workflow}
+\end{figure}
+
+\subsection{Data Cleaning}
+According to the dataset card, the authors had already filtered the text. Therefore, we kept the preprocessing minimal and focused on data quality. The following steps were applied in order.
+\begin{itemize}
+    \item \textbf{Whitespace Normalisation:} Repeated spaces, tabs, and line breaks were collapsed into a single space, and leading and trailing spaces were removed. The original casing was preserved, because mBERT is a cased model.
+    \item \textbf{Conflicting Labels:} All copies of the 16 sentences with contradictory labels (32 rows) were removed, since the correct label cannot be determined reliably.
+    \item \textbf{Duplicate Removal:} The remaining 193 duplicate sentences were removed, and only the first occurrence was kept. This step is important, because a sentence that appears in both the training and test sets would inflate the test score.
+\end{itemize}
+
+Table~\ref{tab:stages} summarizes the number of records at each stage of the cleaning process.
+
+\begin{table}[h]
+\centering
+\caption{Record counts at each stage of the cleaning process.}
+\label{tab:stages}
+\begin{tabular}{lr}
+\toprule
+\textbf{Stage} & \textbf{Rows}\\
+\midrule
+Raw dataset & 20,015\\
+Rows with conflicting labels removed (16 sentences) & 32\\
+Remaining duplicate sentences removed (first occurrence kept) & 193\\
+\midrule
+\textbf{Final dataset} & \textbf{19,790}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Stratified Split}
+The cleaned data were split into 70\% training, 15\% validation, and 15\% test sets using \texttt{train\_test\_split}, stratified on the label and with the random seed fixed to 42 (Table~\ref{tab:split}). We verified programmatically that the three sets share no sentences. The validation set is used only for model selection, and the test set is used exactly once, after training, to obtain the final scores.
+
+\begin{table}[h]
+\centering
+\caption{Class distribution of the stratified 70/15/15 split (seed 42).}
+\label{tab:split}
+\begin{tabular}{lrrr}
+\toprule
+\textbf{Class} & \textbf{Train} & \textbf{Validation} & \textbf{Test}\\
+\midrule
+Positive & 3,740 & 801 & 802\\
+Negative & 4,262 & 913 & 913\\
+Neutral  & 4,624 & 991 & 991\\
+Mixed    & 1,227 & 263 & 263\\
+\midrule
+\textbf{Total} & \textbf{13,853} & \textbf{2,968} & \textbf{2,969}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Tokenization}
+Each model uses its own pre-trained WordPiece tokenizer from the Hugging Face Transformers library. Sub-word tokenization is essential for Banglish, because an unseen spelling such as \textit{khelecu} is split into smaller known pieces instead of being mapped to a single unknown token. Sequences are truncated to 128 tokens and padded dynamically to the longest sequence in each batch, which avoids unnecessary computation on padding tokens.
+
+\subsection{Design Decisions}
+Several design decisions were made deliberately. First, no further text cleaning (such as lower-casing, removal of punctuation, or spelling normalisation) was applied, because the dataset authors had already filtered the text and because punctuation such as ``!'' and ``?'' can carry sentiment. Second, class imbalance was handled with a weighted loss instead of oversampling, so that the training set contains only real comments. The class weights are computed as
+\begin{equation}
+w_c = \frac{N}{K \cdot n_c},
+\end{equation}
+where $N$ is the number of training samples, $K=4$ is the number of classes, and $n_c$ is the number of training samples in class $c$. This gives weights of 0.926 (Positive), 0.813 (Negative), 0.749 (Neutral), and 2.823 (Mixed), so that a mistake on a Mixed comment costs approximately three times as much as a mistake on another class. Third, the same cleaned data, split, and tokenization settings were used for both models, so that the comparison remains fair.
+
+%=====================================================================
+\section{Methodology}
+\label{sec:method}
+%=====================================================================
+In this section, we describe the two transformer models, the classification head, and the training procedure.
+
+\subsection{Model 1: Multilingual BERT}
+mBERT (\texttt{bert-base-multilingual-cased}) is a 12-layer transformer encoder with a hidden size of 768, 12 attention heads, and approximately 178M parameters. It was pre-trained with masked language modelling and next-sentence prediction on Wikipedia in 104 languages, including Bengali and English, using a shared WordPiece vocabulary. Although it is never told which language it is reading, the shared sub-words and parameters allow it to learn representations that transfer across languages. This makes it a natural baseline for text that mixes two languages, and it is the mandatory model for this project.
+
+\subsection{Model 2: BanglaBERT}
+BanglaBERT (\texttt{csebuetnlp/banglabert}) is a 12-layer ELECTRA-base discriminator with approximately 110M parameters, pre-trained on a large corpus of Bengali text crawled from the web. Instead of masked language modelling, ELECTRA trains the encoder to detect which input tokens have been replaced by a small generator network. Because this replaced-token detection objective learns from every input token, rather than only from the 15\% of tokens that are masked, it is more sample-efficient than BERT-style pre-training.
+
+\textbf{Justification of the Choice.} The project guideline allows XLM-RoBERTa, MuRIL, or BanglaBERT as the second model for code-mixed data. We selected BanglaBERT for three reasons. First, it is the only candidate built specifically for Bengali, so it provides the most direct test of whether language-specific pre-training helps on Bengali--English text, which is the most informative contrast with the general multilingual mBERT. Second, its pre-training data is drawn from Bangladeshi web sources, which is the same online setting in which BnSentMix comments are written, so it is more likely to have encountered colloquial and transliterated words. Third, it is the smallest of the three candidates, which keeps training affordable on a single Kaggle GPU.
+
+\subsection{Classification Head and Fine-Tuning}
+Both models are loaded with \texttt{AutoModelForSequenceClassification} and four output labels. For mBERT, the final hidden state of the \texttt{[CLS]} token is passed through the BERT pooler (a dense layer with a tanh activation) and a linear output layer. For BanglaBERT, the hidden state of the first token is passed through the ELECTRA classification head, which consists of a dense layer with a GELU activation, dropout, and a linear output layer. All encoder weights are updated during fine-tuning, so the whole network adapts to the sentiment task instead of only the newly added head.
+
+\subsection{Training Setup}
+Both models use exactly the same training code and hyper-parameters, which are listed in Table~\ref{tab:hparams}. We use the AdamW optimiser with a weight decay of 0.01, which is not applied to bias and LayerNorm weights, together with a linear learning-rate schedule with 10\% warm-up, gradient clipping at a norm of 1.0, and FP16 mixed precision. The training loss is class-weighted cross-entropy, whereas the validation and test losses are unweighted. After every epoch, the model is evaluated on the validation set, and the checkpoint with the highest \emph{validation macro F1} is retained. Early stopping halts training if this score does not improve for 15 consecutive epochs, and the best checkpoint is restored before the test set is evaluated. All random number generators (Python, NumPy, PyTorch, and the data loader) use the seed 42, and all metrics are computed with scikit-learn.
+
+\begin{table}[h]
+\centering
+\caption{Hyper-parameters used for both models.}
+\label{tab:hparams}
+\begin{tabular}{ll}
+\toprule
+\textbf{Hyper-parameter} & \textbf{Value}\\
+\midrule
+Learning rate & $3\times10^{-5}$\\
+Batch size (training / evaluation) & 32 / 64\\
+Maximum number of epochs & 20\\
+Early-stopping patience & 15 epochs, on validation macro F1\\
+Maximum sequence length & 128 tokens\\
+Optimiser & AdamW, weight decay 0.01\\
+Learning-rate schedule & Linear decay with 10\% warm-up\\
+Gradient clipping & 1.0\\
+Loss function & Class-weighted cross-entropy\\
+Numerical precision & FP16 mixed precision\\
+Random seed & 42\\
+Hardware & Kaggle Notebook, NVIDIA Tesla T4 GPU (16 GB)\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%=====================================================================
+\section{Results}
+\label{sec:results}
+%=====================================================================
+This section presents the performance of both models on the held-out test set of 2,969 comments. All values are computed directly from the predictions of the restored best checkpoints.
+
+\subsection{Overall Test Performance}
+Table~\ref{tab:overall} reports the overall test results. Both models exceed the 70\% requirement for accuracy and macro F1. BanglaBERT is better on every aggregate metric, with an improvement of 3.84 percentage points in accuracy and 2.78 points in macro F1, and it also trains slightly faster. Figure~\ref{fig:comparison} compares the two models against the 70\% threshold.
+
+\begin{table}[h]
+\centering
+\caption{Overall test-set results. Precision (P), recall (R), and F1 are given in percent, and the best value in each column is shown in bold.}
+\label{tab:overall}
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{lccccccccc}
+\toprule
+\multirow{2}{*}{\textbf{Model}} & \multirow{2}{*}{\textbf{Accuracy}} & \multicolumn{3}{c}{\textbf{Macro average}} & \multicolumn{3}{c}{\textbf{Weighted average}} & \textbf{Best} & \textbf{Time}\\
+\cmidrule(lr){3-5}\cmidrule(lr){6-8}
+ & & P & R & F1 & P & R & F1 & \textbf{epoch} & \textbf{(min)}\\
+\midrule
+mBERT & 72.55 & 72.12 & 69.12 & 70.24 & 72.58 & 72.55 & 72.37 & 9 & 28.8\\
+BanglaBERT & \textbf{76.39} & \textbf{73.75} & \textbf{72.53} & \textbf{73.02} & \textbf{76.22} & \textbf{76.39} & \textbf{76.23} & 16 & \textbf{26.6}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.72\textwidth]{model_comparison.png}
+\caption{Test accuracy, macro F1, and weighted F1 of both models. The dashed red line marks the 70\% requirement.}
+\label{fig:comparison}
+\end{figure}
+
+\subsection{Per-Class Performance}
+Table~\ref{tab:perclass} presents the results for each class. BanglaBERT achieves a higher F1 score on Positive (+2.73), Negative (+5.79), and Neutral (+4.51). The gain on the Negative class comes mainly from precision (77.27\% versus 69.72\%), since mBERT labels many non-negative comments as Negative. The Mixed class is the most difficult for both models. Here, mBERT is marginally better (59.57 versus 57.67 F1) because of its higher precision, whereas BanglaBERT has a slightly higher recall (53.61\% versus 52.09\%). Both models recover only about half of the Mixed comments.
+
+\begin{table}[h]
+\centering
+\caption{Per-class test results in percent. The better value for each metric is shown in bold.}
+\label{tab:perclass}
+\begin{tabular}{lcccccc}
+\toprule
+\multirow{2}{*}{\textbf{Class}} & \multicolumn{3}{c}{\textbf{mBERT}} & \multicolumn{3}{c}{\textbf{BanglaBERT}}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+ & P & R & F1 & P & R & F1\\
+\midrule
+Positive & 75.79 & 77.31 & 76.54 & \textbf{77.34} & \textbf{81.30} & \textbf{79.27}\\
+Negative & 69.72 & 77.44 & 73.38 & \textbf{77.27} & \textbf{81.16} & \textbf{79.17}\\
+Neutral  & 73.40 & 69.63 & 71.47 & \textbf{78.00} & \textbf{74.07} & \textbf{75.98}\\
+Mixed    & \textbf{69.54} & 52.09 & \textbf{59.57} & 62.39 & \textbf{53.61} & 57.67\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Confusion Matrices}
+Figure~\ref{fig:cm} presents the confusion matrices on the test set. The diagonals confirm the per-class results. For both models, the largest off-diagonal cell is Neutral comments predicted as Negative, with 180 cases for mBERT and 140 for BanglaBERT. mBERT also confuses Negative with Neutral in the opposite direction (122 cases), whereas the second-largest error of BanglaBERT is Neutral predicted as Positive (102 cases). Mixed comments are spread almost evenly over the other three classes, which indicates that the models usually detect one of the sentiments in a mixed comment but miss the contrast between them.
+
+\begin{figure}[h]
+\centering
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{mbert_confusion_matrices.png}
+\caption{mBERT}
+\label{fig:cm_mbert}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{banglabert_confusion_matrices.png}
+\caption{BanglaBERT}
+\label{fig:cm_bb}
+\end{subfigure}
+\caption{Confusion matrices of both models on the test set. Rows represent the true labels and columns represent the predicted labels.}
+\label{fig:cm}
+\end{figure}
+
+\subsection{Loss Curves}
+Figure~\ref{fig:loss} shows the training and validation loss at each epoch. For both models, the training loss decreases steadily to nearly zero. The validation loss reaches its minimum early, at epoch 2 for mBERT (0.781) and at epoch 3 for BanglaBERT (0.679), and then rises above 2.1 by epoch 20. This is the typical sign of over-fitting: the models memorise the training set and become over-confident on the validation comments that they misclassify, which increases the cross-entropy loss.
+
+However, the validation macro F1 does not collapse. From epoch 3 onward, it remains within a narrow band of 0.67--0.70 for mBERT and 0.71--0.73 for BanglaBERT. Because checkpoints are selected on macro F1 instead of loss, the selected epochs (9 and 16, marked by dashed lines) are those with the best class-balanced predictions. Nevertheless, the benefit of long training is small: BanglaBERT already reached a validation macro F1 of 0.7265 at epoch 3, compared with 0.7319 at its best epoch.
+
+\begin{figure}[h]
+\centering
+\begin{subfigure}[b]{0.49\textwidth}
+\centering
+\includegraphics[width=\textwidth]{mbert_loss_curves.png}
+\caption{mBERT}
+\label{fig:loss_mbert}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.49\textwidth}
+\centering
+\includegraphics[width=\textwidth]{banglabert_loss_curves.png}
+\caption{BanglaBERT}
+\label{fig:loss_bb}
+\end{subfigure}
+\caption{Training and validation loss per epoch. The dashed line marks the epoch selected by the validation macro F1.}
+\label{fig:loss}
+\end{figure}
+
+%=====================================================================
+\section{Comparison and Error Analysis}
+\label{sec:analysis}
+%=====================================================================
+In this section, we compare the two models, analyse their errors by class and comment length, and examine concrete misclassified comments.
+
+\subsection{Which Model Is Better and Why}
+BanglaBERT is the better model for this dataset. It achieves higher accuracy and macro F1, wins on three of the four classes, uses roughly 40\% fewer parameters, and completes 20 epochs about two minutes faster on the same GPU. We identify three likely reasons, which we present as explanations rather than tested claims.
+\begin{itemize}
+    \item \textbf{Vocabulary Focus:} mBERT shares a single vocabulary across 104 languages, so Bengali and Bangladeshi English receive only a small part of it. In contrast, the entire vocabulary and capacity of BanglaBERT are dedicated to Bengali-language web text, which is closer to the domain of social media comments.
+    \item \textbf{Pre-Training Domain:} mBERT was trained on Wikipedia, which is formal and edited. BanglaBERT was trained on web-crawled Bangladeshi text, which plausibly contains informal language, English loanwords, and some romanised fragments, similar to BnSentMix.
+    \item \textbf{Pre-Training Objective:} The replaced-token detection objective of ELECTRA is more sample-efficient than masked language modelling, and it tends to produce stronger encoders for classification at the same model size.
+\end{itemize}
+
+The advantage of mBERT is limited to precision on the Mixed class: it predicts Mixed less often, but more accurately. In practice, the two models agree on most comments. A total of 488 test comments (16.4\%) are misclassified by both models, and a further 540 comments are misclassified by only one of them.
+
+\subsection{Errors by Comment Length}
+Table~\ref{tab:errlen} reports the error rate by comment length. BanglaBERT has a lower error rate in every length group. For both models, the error rate is lowest for comments of 6--12 words and increases sharply for comments longer than 20 words (38.1\% for mBERT and 36.9\% for BanglaBERT). Long comments often contain several sentences with different tones, and any text beyond 128 tokens is truncated. Very short comments of five words or fewer are also more difficult than medium-length comments, because they provide little context.
+
+\begin{table}[h]
+\centering
+\caption{Test error rate (\%) by comment length in words.}
+\label{tab:errlen}
+\begin{tabular}{lcc}
+\toprule
+\textbf{Length (words)} & \textbf{mBERT} & \textbf{BanglaBERT}\\
+\midrule
+$\le$5 & 26.3 & 22.3\\
+6--8 & 24.0 & 20.5\\
+9--12 & 24.6 & 20.6\\
+13--20 & 30.9 & 25.1\\
+$>$20 & 38.1 & 36.9\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Errors by Class}
+BanglaBERT misclassifies 46.4\% of Mixed comments, 25.9\% of Neutral comments, 18.8\% of Negative comments, and 18.7\% of Positive comments, while the corresponding rates for mBERT are 47.9\%, 30.4\%, 22.6\%, and 22.7\%. Although the Mixed class has the highest error rate, the Neutral class is the largest source of errors in absolute terms: 242 of the 257 Neutral errors made by BanglaBERT are predictions of Negative or Positive. Many Neutral comments are questions or requests, such as ``\textit{Vhai eto giveaway koren kivabe?}'' (brother, how do you do so many giveaways?), whose tone can appear slightly critical or enthusiastic even though the annotators judged them as neutral.
+
+\subsection{Misclassified Examples}
+Table~\ref{tab:errors} lists real test comments that were misclassified by BanglaBERT. These examples suggest four main causes of error.
+\begin{itemize}
+    \item \textbf{Contrast Words as False Cues:} The model appears to have learned that words such as \textit{tobe}, \textit{kintu}, and \textit{but} indicate mixed sentiment, because many Mixed training comments contain them. Example 1 is purely negative but begins with \textit{Tobe} (``however''), and it is predicted as Mixed. Conversely, Example 6 contains \textit{kintu} and is labeled Mixed, even though both of its clauses are complaints, and the model reads it as Negative.
+    \item \textbf{Sarcasm and Indirect Opinions:} Example 2 uses \textit{Valoi to} (``it is good, isn't it'') sarcastically to criticise high prices, and it is predicted as Mixed. Example 3 is a compliment that relies on cultural knowledge (Shah Rukh Khan as the ideal hero), which the model cannot infer.
+    \item \textbf{Slang and Spelling Variation:} Example 4 praises a player with the slang word \textit{tukhor} (``in great form''). Without recognising this word, the model falls back to Neutral.
+    \item \textbf{Ambiguous or Noisy Labels:} Example 5 (``the writing cannot be understood'') is a complaint that is labeled Neutral, so the Negative prediction of the model is arguably reasonable. Together with the 16 conflicting sentences found during cleaning, this suggests that part of the remaining error is caused by label noise rather than by model failure.
+\end{itemize}
+
+\begin{table}[h]
+\centering
+\caption{Examples of test comments misclassified by BanglaBERT.}
+\label{tab:errors}
+\begin{tabular}{cp{0.56\textwidth}ll}
+\toprule
+\textbf{\#} & \textbf{Comment} & \textbf{True} & \textbf{Predicted}\\
+\midrule
+1 & \textit{Tobe ato zoom kore dakano uchit hoy ni!} & Negative & Mixed\\
+2 & \textit{Ato taka katen kn vai? Valoi to business suru korcen} & Negative & Mixed\\
+3 & \textit{nayok manei sharukh khan} & Positive & Mixed\\
+4 & \textit{Sadman Bhai to tukhor form e} & Positive & Neutral\\
+5 & \textit{Vaia lekha gula buja jassena} & Neutral & Negative\\
+6 & \textit{Forom puron korci kintu pdf pai nai} & Mixed & Negative\\
+7 & \textit{Bhai eto raate video upload?} & Neutral & Negative\\
+8 & \textit{Amar alakay new valo pay. But. Ar akru base speed paila valo hoito...} & Mixed & Neutral\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Summary of Findings}
+Table~\ref{tab:summary} summarizes the main findings of the evaluation and their implications.
+
+\begin{table}[h]
+\centering
+\caption{Summary of the main findings.}
+\label{tab:summary}
+\begin{tabular}{p{0.20\textwidth}p{0.38\textwidth}p{0.32\textwidth}}
+\toprule
+\textbf{Aspect} & \textbf{Result} & \textbf{Implication}\\
+\midrule
+Requirement & Both models exceed 70\% test accuracy and macro F1 & The project requirement is satisfied\\
+Better model & BanglaBERT: 76.39\% accuracy, 73.02\% macro F1 & Bengali-specific pre-training transfers well to Banglish\\
+Efficiency & BanglaBERT is smaller and 2.2 minutes faster & Better results do not require a larger model\\
+Hardest class & Mixed F1 below 0.60 for both models & Requires targeted methods beyond class weights\\
+Main confusion & Neutral predicted as Negative or Positive & Neutral questions and requests are often misread\\
+Training behaviour & Validation loss rises after epochs 2--3 & Long training gives little benefit\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%=====================================================================
+\section{Conclusion and Limitations}
+\label{sec:conclusion}
+%=====================================================================
+This report presented a comparison of Multilingual BERT and BanglaBERT for four-class sentiment analysis of Bengali--English code-mixed comments on the BnSentMix dataset, using the same cleaned data, split, and training pipeline for both models. Both models satisfy the project requirement on the held-out test set. BanglaBERT is the better model, with 76.39\% accuracy and 73.02\% macro F1, compared with 72.55\% and 70.24\% for mBERT, even though it is smaller and faster to train. This indicates that language-specific pre-training on Bangladeshi web text transfers well to romanised, code-mixed comments, more effectively than broad multilingual pre-training on Wikipedia.
+
+At the same time, this work has several limitations.
+\begin{itemize}
+    \item \textbf{Mixed Class:} Both models recover only about half of the Mixed comments, with an F1 score below 0.60. Class weighting alone is not sufficient for a class that is both rare and defined by the interaction of two opposing clauses.
+    \item \textbf{Over-Fitting:} The validation loss increases after epochs 2--3, and the 20-epoch schedule provides only a small gain in macro F1 compared with a short run, at several times the training cost.
+    \item \textbf{Single Run:} All results are obtained from a single random seed, so small differences, such as the gap in Mixed F1, may not be statistically significant.
+    \item \textbf{Label Noise and Truncation:} Some labels are ambiguous, and comments longer than 128 tokens are truncated.
+\end{itemize}
+
+In future work, the results could be averaged over several random seeds, training could be stopped on validation loss to reduce cost, focal loss or data augmentation could be applied to the Mixed class, common Banglish spellings could be normalised before tokenization, and the comparison could be extended to the other approved models, XLM-RoBERTa and MuRIL.
+
+%=====================================================================
+\section{References and Links}
+\label{sec:refs}
+%=====================================================================
+The dataset used in this project is cited below, together with the public links to the official dataset, the Kaggle copy of the dataset, the public Kaggle notebook, and the GitHub repository of this project.
+
+\begingroup
+\renewcommand{\section}[2]{}
+\begin{thebibliography}{5}
+\bibitem{alam2025bnsentmix} S. Alam, M.F. Ishmam, N.H. Alvee, M.S. Siddique, M.A. Hossain, A.R.M. Kamal, BnSentMix: A diverse Bengali-English code-mixed dataset for sentiment analysis, in \textit{Proceedings of the First Workshop on Language Models for Low-Resource Languages} (January 2025), pp. 68--77
+\bibitem{hfdata} BnSentMix dataset (official release), Hugging Face. \url{https://huggingface.co/datasets/rifat101/BnSentMix}
+\bibitem{kaggledata} BnSentMix dataset (copy used in this project), Kaggle. \url{https://www.kaggle.com/datasets/sakinofbd/bnsentmix-dataset}
+\bibitem{kagglenb} CSE475 Fall2026 Group 02, public Kaggle notebook. \url{https://www.kaggle.com/code/sakinofbd/cse475-fall2026-group-02}
+\bibitem{github} CSE475 Fall2026 Group 02, GitHub repository. \url{https://github.com/abirrahman26/CSE475-Fall2026-Group-02}
+\end{thebibliography}
+\endgroup
+
+%=====================================================================
+\section{Individual Contribution Statement}
+\label{sec:contrib}
+%=====================================================================
+All four members contributed equally (25\% each) to the project. Each member wrote part of the code and part of the report, so that every member can explain the code in the viva. Table~\ref{tab:contrib} lists the contribution of each member.
+
+\begin{table}[H]
+\centering
+\caption{Individual contribution of each group member.}
+\label{tab:contrib}
+\small
+\begin{tabular}{llp{0.45\textwidth}c}
+\toprule
+\textbf{Student ID} & \textbf{Name} & \textbf{Contribution} & \textbf{Share}\\
+\midrule
+2023-3-60-223 & Md. Abir Rahman & Code for the training pipeline (dataset class, data loaders, training loop, early stopping); fine-tuning of mBERT and BanglaBERT on Kaggle; Kaggle notebook setup and public release; Methodology section of the report. & 25\%\\
+\addlinespace
+2023-3-60-209 & Rafi Ahamed & Code for data loading, cleaning, label mapping, and the stratified split; exploratory data analysis and word cloud figures; upload of the dataset to Kaggle; Dataset Description and Preprocessing sections of the report. & 25\%\\
+\addlinespace
+2023-3-60-205 & Tasnia Tarannum Roza & Code for test-set evaluation (classification reports, confusion matrices, loss curves, model comparison); Introduction and Results sections of the report; LaTeX formatting and final editing of the report in Overleaf. & 25\%\\
+\addlinespace
+2023-3-60-210 & Abu Raihan & Code for the error analysis (errors by class and length, misclassified examples); GitHub repository management (structure, README, results files, requirements); Comparison and Error Analysis and Conclusion sections of the report; proofreading. & 25\%\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\end{document}
